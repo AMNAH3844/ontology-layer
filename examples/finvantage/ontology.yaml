@@ -1,0 +1,138 @@
+# FinVantage example ontology
+# FinVantage is a fictional company that leases cars to customers and monitors
+# the leases using payment records, telematics, sensor readings and service data.
+# All data used with this ontology is synthetic.
+
+ontology:
+  name: finvantage
+  version: 0.1.0
+  description: Car leasing with payment, telematics, sensor and service data.
+
+entities:
+  Customer:
+    description: A person or business that leases one or more vehicles.
+    synonyms: [client, lessee, driver]
+    properties:
+      customer_id: {type: string, key: true}
+      name: {type: string}
+      email: {type: string}
+      joined_on: {type: date}
+
+  Vehicle:
+    description: A car owned by FinVantage and leased to a customer.
+    synonyms: [car, asset]
+    properties:
+      vehicle_id: {type: string, key: true}
+      vin: {type: string}
+      make: {type: string}
+      model: {type: string}
+      year: {type: integer}
+
+  Lease:
+    description: A contract that gives a customer the use of a vehicle for a fixed period.
+    synonyms: [contract, agreement]
+    properties:
+      lease_id: {type: string, key: true}
+      start_date: {type: date}
+      end_date: {type: date}
+      monthly_amount: {type: decimal}
+      allowed_miles: {type: integer, description: Total miles allowed over the lease term.}
+      status: {type: string, values: [active, ended, terminated]}
+
+  Payment:
+    description: A scheduled monthly payment on a lease and whether it was paid.
+    synonyms: [installment, repayment]
+    properties:
+      payment_id: {type: string, key: true}
+      due_date: {type: date}
+      paid_date: {type: date, nullable: true}
+      amount: {type: decimal}
+      status: {type: string, values: [paid, late, missed]}
+
+  MileageReading:
+    description: An odometer reading for a vehicle at a point in time.
+    synonyms: [odometer reading]
+    properties:
+      reading_id: {type: string, key: true}
+      read_at: {type: datetime}
+      miles: {type: integer}
+
+  TelematicsSummary:
+    description: Daily driving summary for a vehicle, derived from raw telematics.
+    synonyms: [driving pattern, trip summary]
+    properties:
+      summary_id: {type: string, key: true}
+      day: {type: date}
+      distance_miles: {type: decimal}
+      harsh_braking_count: {type: integer}
+      speeding_minutes: {type: integer}
+      night_driving_minutes: {type: integer}
+
+  SensorReading:
+    description: A sensor measurement from a vehicle, such as battery or tire pressure.
+    synonyms: [sensor data]
+    properties:
+      reading_id: {type: string, key: true}
+      read_at: {type: datetime}
+      sensor_type: {type: string, values: [engine_temp, battery, tire_pressure, oil_life]}
+      value: {type: decimal}
+
+  ServiceRecord:
+    description: A maintenance or repair event for a vehicle.
+    synonyms: [maintenance, service visit]
+    properties:
+      service_id: {type: string, key: true}
+      serviced_on: {type: date}
+      service_type: {type: string}
+      mileage_at_service: {type: integer}
+      next_service_due_on: {type: date, nullable: true}
+      next_service_due_miles: {type: integer, nullable: true}
+
+relationships:
+  - {name: SIGNED, from: Customer, to: Lease, cardinality: one_to_many,
+     description: A customer signs one or more leases.}
+  - {name: COVERS, from: Lease, to: Vehicle, cardinality: many_to_one,
+     description: A lease covers one vehicle.}
+  - {name: HAS_PAYMENT, from: Lease, to: Payment, cardinality: one_to_many,
+     description: A lease has many scheduled payments.}
+  - {name: HAS_MILEAGE_READING, from: Vehicle, to: MileageReading, cardinality: one_to_many,
+     description: A vehicle has many odometer readings over time.}
+  - {name: HAS_TELEMATICS, from: Vehicle, to: TelematicsSummary, cardinality: one_to_many,
+     description: A vehicle has one driving summary per day.}
+  - {name: HAS_SENSOR_READING, from: Vehicle, to: SensorReading, cardinality: one_to_many,
+     description: A vehicle reports many sensor readings.}
+  - {name: HAS_SERVICE, from: Vehicle, to: ServiceRecord, cardinality: one_to_many,
+     description: A vehicle has many service records.}
+
+metrics:
+  ActiveLease:
+    description: A lease that has started and not yet ended.
+    entity: Lease
+    definition: "status = 'active' AND start_date <= today AND end_date >= today"
+
+  OverdueLease:
+    description: A lease with a late or missed payment past its due date.
+    entity: Lease
+    definition: "EXISTS Payment WHERE status IN ('late', 'missed') AND due_date < today"
+
+  MileageOverage:
+    description: Miles driven beyond the allowed mileage, pro-rated to date.
+    entity: Lease
+    definition: >
+      MAX(0, latest MileageReading.miles - starting miles
+      - allowed_miles * (days elapsed / total lease days))
+
+  DrivingRiskScore:
+    description: Score from 0 to 100 based on harsh braking, speeding and night driving. Higher is riskier.
+    entity: Vehicle
+    definition: >
+      Weighted sum over the last 30 days of TelematicsSummary:
+      harsh_braking_count, speeding_minutes and night_driving_minutes, scaled to 0-100.
+    notes: Weights are placeholders and should be agreed with the business.
+
+  ServiceDue:
+    description: A vehicle past its next service date or service mileage.
+    entity: Vehicle
+    definition: >
+      latest ServiceRecord.next_service_due_on < today
+      OR latest MileageReading.miles >= latest ServiceRecord.next_service_due_miles

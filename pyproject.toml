@@ -11,8 +11,12 @@ requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.0",
     "pyyaml>=6.0",
-    "mcp>=1.0",
+    "mcp>=1.2",
 ]
+
+[project.scripts]
+ontology-layer = "adapter.cli:main"
+ontology-layer-mcp = "mcp_server.server:main"
 
 [project.optional-dependencies]
 dev = [
